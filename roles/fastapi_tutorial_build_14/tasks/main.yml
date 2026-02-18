@@ -1,0 +1,62 @@
+---
+- name: Install Python 3 and required system packages
+  ansible.builtin.package:
+    name: "{{ fastapi_python_packages }}"
+    state: present
+- name: Create application directory
+  ansible.builtin.file:
+    path: "{{ fastapi_app_path }}"
+    owner: "{{ fastapi_service_user }}"
+    group: "{{ fastapi_service_user }}"
+    mode: "0755"
+    state: directory
+- name: Clone FastAPI tutorial repository
+  ansible.builtin.git:
+    repo: "{{ fastapi_git_repo }}"
+    dest: "{{ fastapi_app_path }}"
+    version: "{{ fastapi_git_branch }}"
+    update: true
+- name: Create Python virtual environment
+  ansible.builtin.command:
+    cmd: python3 -m venv {{ fastapi_app_path }}/venv
+    creates: "{{ fastapi_app_path }}/venv"
+- name: Install Python dependencies
+  ansible.builtin.pip:
+    requirements: "{{ fastapi_app_path }}/requirements.txt"
+    virtualenv: "{{ fastapi_app_path }}/venv"
+    state: present
+- name: Configure PostgreSQL service
+  ansible.builtin.service:
+    name: postgresql
+    state: started
+    enabled: true
+- name: Create PostgreSQL database and user
+  ansible.builtin.shell:
+    cmd: 'sudo -u postgres psql -c "CREATE USER {{ fastapi_db_user }} WITH PASSWORD ''{{ fastapi_db_password }}'';" || true
+
+      sudo -u postgres psql -c "CREATE DATABASE {{ fastapi_db_name }} OWNER {{ fastapi_db_user }};" || true
+
+      sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE {{ fastapi_db_name }} TO {{ fastapi_db_user }};" || true
+
+      '
+  changed_when: false
+- name: Create environment configuration file
+  ansible.builtin.template:
+    src: env.j2
+    dest: "{{ fastapi_app_path }}/.env"
+    owner: "{{ fastapi_service_user }}"
+    group: "{{ fastapi_service_user }}"
+    mode: "0644"
+- name: Create systemd service file
+  ansible.builtin.template:
+    src: fastapi-tutorial.service.j2
+    dest: /etc/systemd/system/fastapi-tutorial.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+- name: Enable and start the FastAPI service
+  ansible.builtin.service:
+    name: fastapi-tutorial
+    state: started
+    enabled: true
